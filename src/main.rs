@@ -6,6 +6,7 @@ use std::{
 use app::App;
 use args::Action;
 use error::Error;
+use termint::term::Term;
 
 use crate::{args::Args, stats::stats::Stats};
 
@@ -50,7 +51,8 @@ fn run_timer(session: Option<String>) -> Result<(), Error> {
         Some(session) => App::open(session),
         None => App::new(),
     };
-    app.run()
+    Term::default().setup()?.run(&mut app)?;
+    Ok(())
 }
 
 /// Add session prompt

@@ -1,34 +1,29 @@
-use crossterm::event::KeyCode;
 use termint::{
     enums::Color,
     geometry::{Constraint, Unit},
-    widgets::{
-        Block, Grid, Layout, Paragraph, Spacer, StrSpanExtension, Widget,
-    },
+    style::Stylize,
+    term::{backend::KeyCode, Action},
+    widgets::{Block, Element, Grid, Layout, Paragraph, Spacer},
 };
 
-use crate::{
-    app::{App, Screen},
-    error::Error,
-};
+use crate::app::{App, Screen};
 
 impl App {
-    /// Renders the solve screen
-    pub fn render_solve(&mut self) -> Result<(), Error> {
+    /// Gets the solve screen view element.
+    pub fn solve_view<M: Clone>(&self) -> Element<M> {
         let mut layout = Layout::horizontal();
-        layout.add_child(self.timer_stats(), Constraint::Length(17));
-        layout.add_child(self.solve_details(), Constraint::Fill);
+        layout.push(self.timer_stats(), Constraint::Length(17));
+        layout.push(self.solve_details(), Constraint::Fill(1));
 
         let mut main = Layout::vertical();
-        main.add_child(layout, Constraint::Fill);
-        main.add_child(App::solve_help(), Constraint::Min(0));
+        main.push(layout, Constraint::Fill(1));
+        main.push(App::solve_help(), Constraint::Min(0));
 
-        self.term.render(main)?;
-        Ok(())
+        main.into()
     }
 
     /// Listens to pressed keys while showing Solve screen
-    pub fn listen_solve(&mut self, code: KeyCode) -> Result<(), Error> {
+    pub fn listen_solve(&mut self, code: KeyCode) -> Action {
         match code {
             KeyCode::Up | KeyCode::Char('k') | KeyCode::Char('K') => {
                 {
@@ -37,7 +32,7 @@ impl App {
                         state.selected = Some(sel.saturating_sub(1));
                     }
                 }
-                self.render_solve()?;
+                Action::RERENDER
             }
             KeyCode::Down | KeyCode::Char('j') | KeyCode::Char('J') => {
                 {
@@ -55,23 +50,22 @@ impl App {
                         }
                     }
                 }
-                self.render_solve()?;
+                Action::RERENDER
             }
             KeyCode::Tab => {
                 self.screen = Screen::Timer;
-                self.render()?;
+                Action::RENDER
             }
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('Q') => {
-                return Err(Error::Exit)
+                Action::QUIT
             }
-            _ => {}
+            _ => Action::NONE,
         }
-        Ok(())
     }
 }
 
 impl App {
-    fn solve_details(&self) -> Block {
+    fn solve_details<M: Clone>(&self) -> Element<M> {
         let mut details = Grid::new(
             vec![Unit::Length(6), Unit::Fill(1)],
             vec![Unit::Length(1); 3],
@@ -80,8 +74,8 @@ impl App {
         let stat = &self.stats.sessions[self.session.as_ref().unwrap()].stats
             [self.stats_state.borrow().selected.unwrap()];
 
-        details.add_child("ID:".fg(Color::Indexed(244)), 0, 0);
-        details.add_child(
+        details.push("ID:".fg(Color::Indexed(244)), 0, 0);
+        details.push(
             (self.stats.sessions[self.session.as_ref().unwrap()]
                 .stats
                 .len()
@@ -91,38 +85,35 @@ impl App {
             0,
         );
 
-        details.add_child("Time:".fg(Color::Indexed(244)), 0, 1);
-        details.add_child(
+        details.push("Time:".fg(Color::Indexed(244)), 0, 1);
+        details.push(
             format!("{:.3}", stat.time.as_secs_f64()).fg(Color::Cyan),
             1,
             1,
         );
 
-        details.add_child("Date:".fg(Color::Indexed(244)), 0, 2);
-        details.add_child(
+        details.push("Date:".fg(Color::Indexed(244)), 0, 2);
+        details.push(
             stat.datetime.format("%Y-%m-%d %H:%M:%S").to_string(),
             1,
             2,
         );
 
         let mut block = Block::vertical();
-        block.add_child(
-            Box::new(details) as Box<dyn Widget>,
-            Constraint::Min(0),
-        );
-        block.add_child(Spacer::new(), Constraint::Length(1));
-        block.add_child(stat.scramble.fg(Color::White), Constraint::Min(0));
+        block.push(details, Constraint::Min(0));
+        block.push(Spacer::new(), Constraint::Length(1));
+        block.push(stat.scramble.clone().fg(Color::White), Constraint::Min(0));
 
-        block
+        block.into()
     }
 
     /// Renders solve help
     fn solve_help() -> Paragraph {
         Paragraph::new(vec![
-            "[[↑|k]Next stat".fg(Color::Gray).into(),
-            "[↓/j]Prev. stat".fg(Color::Gray).into(),
-            "[Tab]Close stats".fg(Color::Gray).into(),
-            "[Esc|q]Quit".fg(Color::Gray).into(),
+            "[[↑|k]Next stat".fg(Color::Gray),
+            "[↓/j]Prev. stat".fg(Color::Gray),
+            "[Tab]Close stats".fg(Color::Gray),
+            "[Esc|q]Quit".fg(Color::Gray),
         ])
         .separator(" ")
     }

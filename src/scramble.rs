@@ -1,5 +1,3 @@
-use rand::{thread_rng, Rng};
-
 /// Scramble struct containing valid moves, current scramble and length
 /// scramble should have
 #[derive(Debug)]
@@ -36,13 +34,13 @@ impl Scramble {
         let mut last: usize = 0;
 
         for i in 0..self.length {
-            let mut r = thread_rng().gen_range(0..self.moves.len());
+            let mut r = rand::random_range(0..self.moves.len());
             while i > 0 && r == last {
-                r = thread_rng().gen_range(0..self.moves.len());
+                r = rand::random_range(0..self.moves.len());
             }
             last = r;
 
-            let c = thread_rng().gen_range(0..self.moves[r].len());
+            let c = rand::random_range(0..self.moves[r].len());
 
             self.scramble.push_str(self.moves[r][c]);
             self.scramble.push(' ');

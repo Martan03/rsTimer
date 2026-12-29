@@ -1,13 +1,11 @@
 use std::time::{Duration, Instant};
 
-use crossterm::event::{poll, read, Event, KeyCode, KeyEvent};
 use termint::{
-    enums::Color,
+    enums::{Border, Color},
     geometry::Constraint,
-    style::Style,
-    widgets::{
-        Block, Border, Layout, List, Paragraph, Spacer, StrSpanExtension,
-    },
+    style::{Style, Stylize},
+    term::{backend::KeyCode, Action},
+    widgets::{Block, Element, Layout, List, Paragraph, Spacer, ToSpan},
 };
 
 use crate::{
@@ -15,28 +13,44 @@ use crate::{
     asci::time_layout,
     error::Error,
     stats::stat::Stat,
-    widgets::raw_span::RawSpan,
 };
 
 /// Idle and running timer implementation
 impl App {
-    /// Renders timer screen
-    pub fn render_timer(&mut self) -> Result<(), Error> {
+    /// Gets the timer screen element.
+    pub fn timer_view<M: Clone>(&self) -> Element<M> {
+        if let Some(start) = self.started_at {
+            return self.get_timer_element(
+                start.elapsed().as_secs_f64(),
+                String::new(),
+            );
+        }
+
         let scramble = match &self.scramble {
             Some(s) => s.get().to_owned(),
             None => String::new(),
         };
-        self._render_timer(self.time.as_secs_f64(), &scramble)
+        self.get_timer_element(self.time.as_secs_f64(), scramble)
     }
 
     /// Listens to pressed keys while showing Timer screen
-    pub fn listen_timer(&mut self, code: KeyCode) -> Result<(), Error> {
+    pub fn listen_timer(&mut self, code: KeyCode) -> Action {
+        if let Some(start) = self.started_at {
+            if code != KeyCode::Char(' ') {
+                return Action::NONE;
+            }
+            self.time = start.elapsed();
+            self.started_at = None;
+            _ = self.save_solve();
+            return Action::RENDER;
+        }
+
         match code {
             KeyCode::Right | KeyCode::Char('l') | KeyCode::Char('L') => {
-                self.config.set_font(self.config.font.next())?;
+                _ = self.config.set_font(self.config.font.next());
             }
             KeyCode::Left | KeyCode::Char('h') | KeyCode::Char('H') => {
-                self.config.set_font(self.config.font.prev())?;
+                _ = self.config.set_font(self.config.font.prev());
             }
             KeyCode::Up | KeyCode::Char('k') | KeyCode::Char('K') => {
                 {
@@ -45,8 +59,7 @@ impl App {
                         state.selected = Some(sel.saturating_sub(1));
                     }
                 }
-                self.term.rerender()?;
-                return Ok(());
+                return Action::RERENDER;
             }
             KeyCode::Down | KeyCode::Char('j') | KeyCode::Char('J') => {
                 {
@@ -64,16 +77,14 @@ impl App {
                         }
                     }
                 }
-                self.term.rerender()?;
-                return Ok(());
+                return Action::RERENDER;
             }
             KeyCode::Tab => self.screen = Screen::Solve,
             KeyCode::Delete => {
                 if let Some(sel) = self.stats_state.borrow().selected {
                     self.stats.remove(sel, self.session.as_ref().unwrap());
-                    self.stats.save()?;
+                    _ = self.stats.save();
                 }
-                return self.render_timer();
             }
             KeyCode::Char('s') | KeyCode::Char('S') => {
                 self.screen = Screen::Sessions
@@ -83,67 +94,48 @@ impl App {
                     scramble.generate();
                 }
             }
-            KeyCode::Char(' ') => self.start_timer()?,
+            KeyCode::Char(' ') => self.started_at = Some(Instant::now()),
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('Q') => {
-                return Err(Error::Exit)
+                return Action::QUIT;
             }
-            _ => {}
+            _ => return Action::NONE,
         }
-        self.render()
+        Action::RENDER
     }
 
-    /// Helper function for rendering timer
-    fn _render_timer(
-        &mut self,
+    fn get_timer_element<M: Clone>(
+        &self,
         time: f64,
-        scramble: &str,
-    ) -> Result<(), Error> {
+        scramble: String,
+    ) -> Element<M> {
+        let mut sl = Layout::vertical();
+        sl.push(scramble, Constraint::Min(1));
         let mut slayout = Layout::horizontal().center();
-        slayout.add_child(scramble, Constraint::Min(0));
+        slayout.push(sl, Constraint::Min(0));
 
         let mut timer = Layout::vertical();
-        timer.add_child(slayout, Constraint::Min(1));
-        timer.add_child(Spacer::new(), Constraint::Fill);
+        timer.push(slayout, Constraint::Min(1));
+        timer.push(Spacer::new(), Constraint::Fill(1));
 
         let (time, height) = time_layout(time, 3, &self.config.font);
-        timer.add_child(time, Constraint::Length(height));
-        timer.add_child(Spacer::new(), Constraint::Length(1));
+        timer.push(time, Constraint::Length(height));
+        timer.push(Spacer::new(), Constraint::Length(1));
         self.timer_avg(&mut timer, 5);
         self.timer_avg(&mut timer, 12);
 
-        timer.add_child(Spacer::new(), Constraint::Fill);
+        timer.push(Spacer::new(), Constraint::Fill(1));
 
         let mut layout = Layout::horizontal();
-        layout.add_child(self.timer_stats(), Constraint::Length(17));
-        layout.add_child(timer, Constraint::Fill);
+        layout.push(self.timer_stats(), Constraint::Length(17));
+        layout.push(timer, Constraint::Fill(1));
 
         let mut main = Layout::vertical();
-        main.add_child(layout, Constraint::Fill);
-        main.add_child(self.timer_help(), Constraint::Length(1));
-
-        self.term.render(main)?;
-        Ok(())
+        main.push(layout, Constraint::Fill(1));
+        main.push(self.timer_help(), Constraint::Length(1));
+        main.into()
     }
 
-    /// Stats the running timer loop
-    fn start_timer(&mut self) -> Result<(), Error> {
-        let start = Instant::now();
-
-        let wait_time = Duration::from_secs_f64(0.001);
-        let mut last = start;
-
-        let mut running = true;
-        while running {
-            if last.elapsed() >= wait_time {
-                self._render_timer(start.elapsed().as_secs_f64(), "")?;
-                last = Instant::now();
-            }
-            if poll(Duration::from_millis(1))? {
-                running = self.listen_run_timer()?;
-            }
-        }
-
-        self.time = start.elapsed();
+    fn save_solve(&mut self) -> Result<(), Error> {
         if let Some(scramble) = &mut self.scramble {
             self.stats.add(
                 Stat::new(self.time, scramble.get().to_owned(), String::new()),
@@ -155,34 +147,29 @@ impl App {
         Ok(())
     }
 
-    /// Key listener when timer is running
-    fn listen_run_timer(&mut self) -> Result<bool, Error> {
-        let Event::Key(KeyEvent { code, .. }) = read()? else {
-            return Ok(true);
+    /// Renders average of n
+    fn timer_avg<M: Clone>(&self, layout: &mut Layout<M>, n: usize) {
+        let Some(avg) = self.stats.avg_of(self.session.as_ref().unwrap(), n)
+        else {
+            return;
         };
 
-        Ok(!matches!(code, KeyCode::Char(' ')))
-    }
-
-    /// Renders average of n
-    fn timer_avg(&self, layout: &mut Layout, n: usize) {
-        if let Some(avg) = self.stats.avg_of(self.session.as_ref().unwrap(), n)
-        {
-            let mut center = Layout::horizontal().center();
-            center.add_child(
-                Paragraph::new(vec![
-                    format!("AO{}:", n).fg(Color::Indexed(244)).into(),
-                    format!("{:.3}", avg.as_secs_f64()).to_span().into(),
-                ])
-                .separator(" "),
-                Constraint::Min(0),
-            );
-            layout.add_child(center, Constraint::Min(0));
-        }
+        let mut wrapper = Layout::vertical();
+        wrapper.push(
+            Paragraph::new(vec![
+                format!("AO{}:", n).fg(Color::Indexed(244)),
+                format!("{:.3}", avg.as_secs_f64()).to_span(),
+            ])
+            .separator(" "),
+            Constraint::Min(1),
+        );
+        let mut center = Layout::horizontal().center();
+        center.push(wrapper, Constraint::Min(0));
+        layout.push(center, Constraint::Min(0));
     }
 
     /// Renders timer stats
-    pub fn timer_stats(&self) -> Block {
+    pub fn timer_stats<M: Clone>(&self) -> Element<M> {
         let name = self.session.clone().unwrap_or("".to_string());
         let mut block = Block::vertical().title(name.as_str());
 
@@ -194,19 +181,19 @@ impl App {
         .collect();
 
         if stats.is_empty() {
-            block.add_child("No times set yet...", Constraint::Fill);
+            block.push("No times set yet...", Constraint::Fill(1));
         } else {
-            block.add_child(
+            block.push(
                 Paragraph::new(vec![
-                    "Solves:".fg(Color::Indexed(244)).into(),
-                    stats.len().to_string().to_span().into(),
+                    "Solves:".fg(Color::Indexed(244)),
+                    stats.len().to_string().to_span(),
                 ])
                 .separator(" "),
                 Constraint::Min(0),
             );
-            block.add_child(
+            block.push(
                 Paragraph::new(vec![
-                    "Mean:".fg(Color::Indexed(244)).into(),
+                    "Mean:".fg(Color::Indexed(244)),
                     format!(
                         "{:.3}",
                         self.stats
@@ -214,63 +201,39 @@ impl App {
                             .unwrap_or(Duration::from_secs(0))
                             .as_secs_f64()
                     )
-                    .to_span()
-                    .into(),
+                    .to_span(),
                 ])
                 .separator(" "),
                 Constraint::Min(0),
             );
-            block.add_child(
+            block.push(
                 Block::vertical()
                     .borders(Border::BOTTOM)
                     .border_color(Color::Gray),
                 Constraint::Length(1),
             );
-            block.add_child(
+            block.push(
                 List::new(stats, self.stats_state.clone())
                     .selected_style(Style::new().fg(Color::Cyan))
                     .auto_scroll(),
-                Constraint::Fill,
+                Constraint::Fill(1),
             );
         }
-        block
+        block.into()
     }
 
     /// Renders timer help
-    fn timer_help(&self) -> Layout {
-        let mut layout = Layout::horizontal();
-        layout.add_child(
-            RawSpan::new("[Space]Start ").fg(Color::Gray),
-            Constraint::Min(0),
-        );
-        layout.add_child(
-            RawSpan::new("[s]Sessions ").fg(Color::Gray),
-            Constraint::Min(0),
-        );
-        layout.add_child(
-            RawSpan::new("[↑|k]Next stat ").fg(Color::Gray),
-            Constraint::Min(0),
-        );
-        layout.add_child(
-            RawSpan::new("[↓/j]Prev. stat ").fg(Color::Gray),
-            Constraint::Min(0),
-        );
-        layout.add_child(
-            RawSpan::new("[Del]Delete stat ").fg(Color::Gray),
-            Constraint::Min(0),
-        );
-        layout.add_child(
-            RawSpan::new("[→|l]Next font ").fg(Color::Gray),
-            Constraint::Min(0),
-        );
-        layout.add_child(
-            RawSpan::new("[←|h]Prev. font ").fg(Color::Gray),
-            Constraint::Min(0),
-        );
-        layout.add_child(
-            RawSpan::new("[Esc|q]Quit ").fg(Color::Gray),
-            Constraint::Min(0),
-        );
-        layout
+    fn timer_help<M: Clone>(&self) -> Element<M> {
+        let paragraph = Paragraph::new(vec![
+            "[Space]Start".fg(Color::Gray),
+            "[s]Sessions".fg(Color::Gray),
+            "[↑|k]Next stat".fg(Color::Gray),
+            "[↓/j]Prev. stat".fg(Color::Gray),
+            "[Del]Delete stat".fg(Color::Gray),
+            "[→|l]Next font".fg(Color::Gray),
+            "[←|h]Prev. font".fg(Color::Gray),
+            "[Esc|q]Quit".fg(Color::Gray),
+        ]);
+        paragraph.into()
     }
 }
