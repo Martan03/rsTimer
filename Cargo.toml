@@ -7,7 +7,6 @@ edition = "2021"
 
 [dependencies]
 chrono = { version = "0.4.46", features = ["serde"] }
-crossterm = "0.29.0"
 dirs = "7.0.0"
 rand = "0.10.5"
 serde = { version = "1.0.230", features = ["derive"] }

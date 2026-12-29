@@ -1,11 +1,15 @@
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use termint::{
     enums::Modifier,
     geometry::{Constraint, TextAlign},
     term::{
         backend::{Event, KeyEvent},
-        Action, Application, Frame, Term,
+        Action, Application, Frame,
     },
     widgets::{Element, Layout, ListState, ToSpan},
 };
@@ -23,7 +27,7 @@ pub enum Screen {
 /// App struct containing the main loop, key listeners and rendering
 #[derive(Debug)]
 pub struct App {
-    pub term: Term,
+    pub started_at: Option<Instant>,
     pub config: Config,
     pub screen: Screen,
     pub session: Option<String>,
@@ -37,10 +41,7 @@ pub struct App {
 impl App {
     /// Creates new [`App`]
     pub fn new() -> Self {
-        Self {
-            term: Term::new(),
-            ..Default::default()
-        }
+        Self::default()
     }
 
     /// Creates new [`App`] and opens given session
@@ -58,7 +59,6 @@ impl App {
             screen: Screen::Timer,
             scramble: Some(scramble),
             stats,
-            term: Term::new(),
             ..Default::default()
         }
     }
@@ -90,6 +90,18 @@ impl Application for App {
         }
     }
 
+    fn poll_timeout(&self) -> Duration {
+        Duration::from_millis(16)
+    }
+
+    fn update(&mut self, _delta: Duration) -> Action {
+        if self.started_at.is_some() {
+            Action::RENDER
+        } else {
+            Action::NONE
+        }
+    }
+
     fn event(&mut self, event: Event) -> Action {
         let Event::Key(KeyEvent { code, .. }) = event else {
             return Action::NONE;
@@ -106,7 +118,7 @@ impl Application for App {
 impl Default for App {
     fn default() -> Self {
         Self {
-            term: Default::default(),
+            started_at: None,
             config: Config::load(),
             screen: Default::default(),
             session: None,

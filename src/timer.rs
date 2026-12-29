@@ -1,6 +1,5 @@
 use std::time::{Duration, Instant};
 
-use crossterm::event::{poll, read};
 use termint::{
     enums::{Border, Color},
     geometry::Constraint,
@@ -20,6 +19,13 @@ use crate::{
 impl App {
     /// Gets the timer screen element.
     pub fn timer_view<M: Clone>(&self) -> Element<M> {
+        if let Some(start) = self.started_at {
+            return self.get_timer_element(
+                start.elapsed().as_secs_f64(),
+                String::new(),
+            );
+        }
+
         let scramble = match &self.scramble {
             Some(s) => s.get().to_owned(),
             None => String::new(),
@@ -29,6 +35,16 @@ impl App {
 
     /// Listens to pressed keys while showing Timer screen
     pub fn listen_timer(&mut self, code: KeyCode) -> Action {
+        if let Some(start) = self.started_at {
+            if code != KeyCode::Char(' ') {
+                return Action::NONE;
+            }
+            self.time = start.elapsed();
+            self.started_at = None;
+            _ = self.save_solve();
+            return Action::RENDER;
+        }
+
         match code {
             KeyCode::Right | KeyCode::Char('l') | KeyCode::Char('L') => {
                 _ = self.config.set_font(self.config.font.next());
@@ -78,24 +94,13 @@ impl App {
                     scramble.generate();
                 }
             }
-            KeyCode::Char(' ') => _ = self.start_timer(),
+            KeyCode::Char(' ') => self.started_at = Some(Instant::now()),
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('Q') => {
                 return Action::QUIT;
             }
             _ => return Action::NONE,
         }
         Action::RENDER
-    }
-
-    /// Helper function for rendering timer
-    fn _render_timer(
-        &mut self,
-        time: f64,
-        scramble: &str,
-    ) -> Result<(), Error> {
-        let main = self.get_timer_element(time, scramble.to_owned());
-        self.term.render(main)?;
-        Ok(())
     }
 
     fn get_timer_element<M: Clone>(
@@ -130,25 +135,7 @@ impl App {
         main.into()
     }
 
-    /// Stats the running timer loop
-    fn start_timer(&mut self) -> Result<(), Error> {
-        let start = Instant::now();
-
-        let wait_time = Duration::from_secs_f64(0.001);
-        let mut last = start;
-
-        let mut running = true;
-        while running {
-            if last.elapsed() >= wait_time {
-                self._render_timer(start.elapsed().as_secs_f64(), "")?;
-                last = Instant::now();
-            }
-            if poll(Duration::from_millis(1))? {
-                running = self.listen_run_timer()?;
-            }
-        }
-
-        self.time = start.elapsed();
+    fn save_solve(&mut self) -> Result<(), Error> {
         if let Some(scramble) = &mut self.scramble {
             self.stats.add(
                 Stat::new(self.time, scramble.get().to_owned(), String::new()),
@@ -158,19 +145,6 @@ impl App {
             scramble.generate();
         }
         Ok(())
-    }
-
-    /// Key listener when timer is running
-    fn listen_run_timer(&mut self) -> Result<bool, Error> {
-        let crossterm::event::Event::Key(crossterm::event::KeyEvent {
-            code,
-            ..
-        }) = read()?
-        else {
-            return Ok(true);
-        };
-
-        Ok(!matches!(code, crossterm::event::KeyCode::Char(' ')))
     }
 
     /// Renders average of n
