@@ -43,15 +43,15 @@ pub fn get_time(
 ///
 /// **Returns:**
 /// - Time [`Layout`] with centered time
-pub fn time_layout(
+pub fn time_layout<M: Clone>(
     num: f64,
     decimals: usize,
     font: &DigitType,
-) -> (Layout, usize) {
+) -> (Layout<M>, usize) {
     let (time, height) = get_time(num, decimals, font);
     let grad =
         Grad::new(time, (0, 220, 255), (160, 100, 255)).wrap(Wrap::Letter);
     let mut layout = Layout::horizontal().center();
-    layout.add_child(grad, Constraint::Min(0));
+    layout.push(grad, Constraint::Min(0));
     (layout, height)
 }

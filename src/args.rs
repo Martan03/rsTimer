@@ -1,8 +1,4 @@
-use termint::{
-    enums::Color,
-    help,
-    widgets::{Grad, StrSpanExtension},
-};
+use termint::{enums::Color, help, style::Stylize, widgets::Grad};
 
 use crate::error::Error;
 

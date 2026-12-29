@@ -1,34 +1,30 @@
-use crossterm::event::KeyCode;
 use termint::{
     enums::Color,
     geometry::Constraint,
-    style::Style,
-    widgets::{Layout, List, Spacer},
+    style::{Style, Stylize},
+    term::{backend::KeyCode, Action},
+    widgets::{Element, Layout, List, Spacer, Span},
 };
 
 use crate::{
     app::{App, Screen},
-    error::Error,
     scramble::Scramble,
-    widgets::raw_span::RawSpan,
 };
 
 impl App {
-    /// Renders sessions list
-    pub fn render_sessions(&mut self) -> Result<(), Error> {
-        let mut layout = Layout::vertical();
-        layout.add_child(Spacer::new(), Constraint::Fill);
-        layout.add_child(self.title(), Constraint::Length(6));
-        layout.add_child(Spacer::new(), Constraint::Length(1));
-        layout.add_child(self.list(), Constraint::Fill);
-        layout.add_child(self.sessions_help(), Constraint::Length(1));
-
-        self.term.render(layout)?;
-        Ok(())
+    /// Gets the sessions list view element.
+    pub fn sessions_view<M: Clone>(&self) -> Element<M> {
+        let mut layout: Layout<M> = Layout::vertical();
+        layout.push(Spacer::new(), Constraint::Fill(1));
+        layout.push(self.title(), Constraint::Length(6));
+        layout.push(Spacer::new(), Constraint::Length(1));
+        layout.push(self.list(), Constraint::Fill(1));
+        layout.push(self.sessions_help(), Constraint::Length(1));
+        layout.into()
     }
 
     /// Listens to pressed keys while showing Sessions screen
-    pub fn listen_sessions(&mut self, code: KeyCode) -> Result<(), Error> {
+    pub fn listen_sessions(&mut self, code: KeyCode) -> Action {
         match code {
             KeyCode::Up | KeyCode::Char('k') | KeyCode::Char('K') => {
                 {
@@ -37,8 +33,7 @@ impl App {
                         state.selected = Some(sel.saturating_sub(1));
                     }
                 }
-                self.term.rerender()?;
-                Ok(())
+                Action::RERENDER
             }
             KeyCode::Down | KeyCode::Char('j') | KeyCode::Char('J') => {
                 {
@@ -49,24 +44,18 @@ impl App {
                         }
                     }
                 }
-                self.term.rerender()?;
-                Ok(())
+                Action::RERENDER
             }
             KeyCode::Enter => {
                 let Some(sel) = self.sessions_state.borrow().selected else {
-                    return Ok(());
+                    return Action::NONE;
                 };
 
-                let session = self
-                    .stats
-                    .get_sessions()
-                    .get(sel)
-                    .ok_or(Error::Msg("getting session".to_string()))?
-                    .to_string();
-
+                let session =
+                    self.stats.get_sessions().get(sel).unwrap().to_string();
                 let Some(session_info) = self.stats.get_session(&session)
                 else {
-                    return Ok(());
+                    return Action::NONE;
                 };
 
                 let mut scramble = Scramble::new(&session_info.scramble_type);
@@ -75,18 +64,17 @@ impl App {
 
                 self.session = Some(session);
                 self.screen = Screen::Timer;
-
-                self.render_timer()
+                Action::RENDER
             }
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('Q') => {
-                Err(Error::Exit)
+                Action::QUIT
             }
-            _ => Ok(()),
+            _ => Action::NONE,
         }
     }
 
     /// Inserts title to the given block
-    fn title(&self) -> Layout {
+    fn title<M: Clone>(&self) -> Layout<M> {
         let title = format!(
             "{}\n{}\n{}\n{}\n{}\n{}",
             "██████╗ ███████╗████████╗██╗███╗   ███╗███████╗██████╗ ",
@@ -98,20 +86,20 @@ impl App {
         );
 
         let mut layout = Layout::horizontal().center();
-        layout.add_child(
-            RawSpan::new(title).fg(Color::DarkCyan),
+        layout.push(
+            Span::new(title).fg(Color::DarkCyan),
             Constraint::Length(56),
         );
         layout
     }
 
-    fn list(&self) -> Layout {
+    fn list<M: Clone>(&self) -> Layout<M> {
         let mut layout = Layout::horizontal().center();
         let keys = self.stats.get_sessions();
         if keys.is_empty() {
-            layout.add_child("No sessions...", Constraint::Min(0));
+            layout.push("No sessions...", Constraint::Min(0));
         } else {
-            layout.add_child(
+            layout.push(
                 List::new(keys, self.sessions_state.clone())
                     .selected_style(Style::new().fg(Color::DarkCyan))
                     .auto_scroll(),
@@ -122,22 +110,22 @@ impl App {
     }
 
     /// Gets sessions help layout
-    fn sessions_help(&self) -> Layout {
+    fn sessions_help<M: Clone>(&self) -> Layout<M> {
         let mut layout = Layout::horizontal();
-        layout.add_child(
-            RawSpan::new("[↑|k]Move up ").fg(Color::Gray),
+        layout.push(
+            Span::new("[↑|k]Move up ").fg(Color::Gray),
             Constraint::Min(0),
         );
-        layout.add_child(
-            RawSpan::new("[↓/j]Move down ").fg(Color::Gray),
+        layout.push(
+            Span::new("[↓/j]Move down ").fg(Color::Gray),
             Constraint::Min(0),
         );
-        layout.add_child(
-            RawSpan::new("[Enter]Select session ").fg(Color::Gray),
+        layout.push(
+            Span::new("[Enter]Select session ").fg(Color::Gray),
             Constraint::Min(0),
         );
-        layout.add_child(
-            RawSpan::new("[Esc|q]Quit ").fg(Color::Gray),
+        layout.push(
+            Span::new("[Esc|q]Quit ").fg(Color::Gray),
             Constraint::Min(0),
         );
         layout
