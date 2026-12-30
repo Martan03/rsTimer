@@ -27,9 +27,11 @@ pub fn get_time(
     let number = format!("{:.1$}", num, decimals);
     let mut res = String::new();
 
+    let glyphs: Vec<&[&str]> =
+        number.chars().map(|ch| digits[&ch].as_slice()).collect();
     for i in 0..height {
-        for digit in number.chars() {
-            res.push_str(digits[&digit][i]);
+        for glyph in &glyphs {
+            res.push_str(glyph[i]);
         }
     }
     (res, height)

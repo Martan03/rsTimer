@@ -19,12 +19,8 @@ impl Config {
         let mut dir = Config::get_path();
         dir.push("config.json");
 
-        match serde_json::from_str::<Self>(
-            &read_to_string(dir).unwrap_or_default(),
-        ) {
-            Ok(conf) => conf,
-            Err(_) => Self::default(),
-        }
+        serde_json::from_str::<Self>(&read_to_string(dir).unwrap_or_default())
+            .unwrap_or_default()
     }
 
     /// Saves config to the JSON file
